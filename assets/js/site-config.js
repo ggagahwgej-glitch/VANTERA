@@ -29,6 +29,25 @@ window.VANTERA_CONFIG = {
   projects: [
     {
       visible: true,
+      title: "FYNDORA",
+      subtitle: "Curated Product Discovery & Review Platform",
+      category: "Website Development",
+      label: "Live website",
+      demoLabel: "Visit Live Website",
+      description:
+        "An independent consumer discovery and review platform built to showcase carefully vetted, value-checked products across India's leading shopping platforms.",
+      highlights: [
+        "Curated categories, trending spotlight & budget collections",
+        "Verified product cards with ratings, specs & direct official store links",
+        "Interactive filtering, sorting & responsive Pan-India shopping experience",
+      ],
+      demoUrl: "https://fyndora-alpha.vercel.app/",
+      tint: "rgba(207, 174, 109, 0.22)",
+      images: {},
+      alt: "FYNDORA — Curated Product Discovery & Review Platform",
+    },
+    {
+      visible: true,
       title: "Imperial Royal",
       subtitle: "Premium Real Estate Website",
       category: "Website Development", // used for the portfolio filters
