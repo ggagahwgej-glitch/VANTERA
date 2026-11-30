@@ -43,7 +43,10 @@ window.VANTERA_CONFIG = {
       ],
       demoUrl: "https://fyndora-alpha.vercel.app/",
       tint: "rgba(207, 174, 109, 0.22)",
-      images: {},
+      images: {
+        desktop: "assets/portfolio/fyndora-desktop.png",
+        mobile: "assets/portfolio/fyndora-mobile.png",
+      },
       alt: "FYNDORA — Curated Product Discovery & Review Platform",
     },
     {
