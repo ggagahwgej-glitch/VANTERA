@@ -148,7 +148,9 @@
           <div class="case__actions">
             ${
               demo
-                ? `<a class="btn btn--gold" href="${esc(demo)}" target="_blank" rel="noopener noreferrer"><span>View Live Demo</span><svg class="btn__icon" aria-hidden="true"><use href="#i-arrow-ur"/></svg><span class="sr-only">(${esc(
+                ? `<a class="btn btn--gold" href="${esc(demo)}" target="_blank" rel="noopener noreferrer"><span>${esc(
+                    p.demoLabel || "View Live Demo"
+                  )}</span><svg class="btn__icon" aria-hidden="true"><use href="#i-arrow-ur"/></svg><span class="sr-only">(${esc(
                     p.title
                   )}, opens in a new tab)</span></a>`
                 : ""
