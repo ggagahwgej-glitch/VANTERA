@@ -217,7 +217,7 @@ This is a static site, so any static host works. Point it at the repository root
 
 Netlify, Cloudflare Pages and GitHub Pages work the same way.
 
-**Live site:** <https://vantera-studio.vercel.app/> — the Vercel project is `vantera-studio`
+**Live site:** <https://vantera-mu.vercel.app/> — the Vercel project is `vantera-studio`
 (scope: the team that owns this repository), production branch `main`.
 
 The publish-step URLs are already absolute, so link previews and search engines work from any host:
@@ -226,7 +226,7 @@ The publish-step URLs are already absolute, so link previews and search engines 
 - The JSON-LD block has absolute `url`, `logo` and `image`.
 - `robots.txt` points at `sitemap.xml`, which lists the single page.
 
-If the site moves to a custom domain, search for `vantera-studio.vercel.app` and replace every
+If the site moves to a custom domain, search for `vantera-mu.vercel.app` and replace every
 occurrence in `index.html`, `robots.txt` and `sitemap.xml`, then redeploy.
 
 ---
