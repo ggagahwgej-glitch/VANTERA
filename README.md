@@ -31,7 +31,7 @@ assets/
   brand/                    Official logo + icons + share image
   portfolio/                Optimised project screenshots (generated)
   services/                 Service-card images (AI-generated, see below)
-favicon.ico, site.webmanifest, robots.txt
+favicon.ico, site.webmanifest, robots.txt, sitemap.xml
 vercel.json, .vercelignore  Hosting config (caching + security headers)
 tools/
   capture/                  Automatic screenshot capture of live demos (GitHub Action)
@@ -217,17 +217,17 @@ This is a static site, so any static host works. Point it at the repository root
 
 Netlify, Cloudflare Pages and GitHub Pages work the same way.
 
-**Once the final domain is live**, replace `https://your-domain.com` below with it:
+**Live site:** <https://vantera-studio.vercel.app/> — the Vercel project is `vantera-studio`
+(scope: the team that owns this repository), production branch `main`.
 
-1. In `index.html`, make the share-image URLs absolute. Some apps ignore relative ones:
-   ```html
-   <meta property="og:image" content="https://your-domain.com/assets/brand/og-image.jpg">
-   <meta name="twitter:image" content="https://your-domain.com/assets/brand/og-image.jpg">
-   <meta property="og:url" content="https://your-domain.com/">
-   <link rel="canonical" href="https://your-domain.com/">
-   ```
-2. In the JSON-LD block in `index.html`, make `logo` and `image` absolute and add `"url": "https://your-domain.com/"`.
-3. Optional: add `Sitemap: https://your-domain.com/sitemap.xml` to `robots.txt` along with a one-line sitemap.
+The publish-step URLs are already absolute, so link previews and search engines work from any host:
+
+- `index.html` carries `og:url`, absolute `og:image` / `twitter:image` and a `link rel="canonical"`.
+- The JSON-LD block has absolute `url`, `logo` and `image`.
+- `robots.txt` points at `sitemap.xml`, which lists the single page.
+
+If the site moves to a custom domain, search for `vantera-studio.vercel.app` and replace every
+occurrence in `index.html`, `robots.txt` and `sitemap.xml`, then redeploy.
 
 ---
 

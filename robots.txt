@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://vantera-studio.vercel.app/sitemap.xml
