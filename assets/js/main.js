@@ -1,914 +1,454 @@
 /* ==========================================================================
-   VANTERA — interactions
-   Vanilla JS, no dependencies. Everything degrades gracefully without JS.
+   VANTERA — Interaction infrastructure & page hydration
    ========================================================================== */
 (() => {
   "use strict";
 
-  const cfg = window.VANTERA_CONFIG || {};
-  const contact = Object.assign(
-    {
-      phoneDisplay: "+91 93872 32918",
-      phoneTel: "+919387232918",
-      whatsappNumber: "919387232918",
-      whatsappGreeting: "Hello VANTERA, I'd like to discuss a project.",
-    },
-    cfg.contact || {}
-  );
-
-  /* ---------- helpers ---------- */
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => Array.from(c.querySelectorAll(s));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const mqFine = window.matchMedia("(hover: hover) and (pointer: fine)");
-  const mqStack = window.matchMedia("(min-width: 1024px) and (min-height: 740px)");
-  // Touch screens draw the statement fully lit and still (see main.css), so it needs no scroll updates
-  const mqTouch = window.matchMedia("(hover: none), (pointer: coarse)");
-  const esc = (s) =>
-    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const isHttp = (u) => /^https?:\/\/[^\s]+\.[^\s]+$/i.test(String(u || "").trim());
+  const UI = window.VANTERA_UI;
+  const D = window.VANTERA_DATA;
+
   const debounce = (fn, ms) => {
     let t;
-    return (...a) => {
-      clearTimeout(t);
-      t = setTimeout(() => fn(...a), ms);
-    };
+    return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
   };
-  const waLink = (text) => `https://wa.me/${contact.whatsappNumber}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
-
-  /* ---------- toast ---------- */
-  const toastEl = $("[data-toast]");
-  let toastTimer;
-  const toast = (msg) => {
-    if (!toastEl) return;
-    toastEl.textContent = msg;
-    toastEl.classList.add("is-visible");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove("is-visible"), 2800);
+  const setVar = (el, name, value) => {
+    const memo = el._v || (el._v = {});
+    if (memo[name] === value) return;
+    memo[name] = value;
+    el.style.setProperty(name, value);
   };
 
-  const copyText = async (text) => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch (_) {
-      /* fall through to legacy copy */
-    }
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } catch (_) {
-      ok = false;
-    }
-    ta.remove();
-    return ok;
-  };
-
-  /* ==========================================================================
-     1. Contact links (single source of truth: site-config.js)
-     ========================================================================== */
-  $$("[data-wa]").forEach((a) => (a.href = waLink(contact.whatsappGreeting)));
-  $$("[data-tel]").forEach((a) => {
-    a.href = `tel:${contact.phoneTel}`;
-    if (a.hasAttribute("aria-label")) a.setAttribute("aria-label", `Call ${contact.phoneDisplay}`);
-  });
-  $$("[data-phone-text]").forEach((el) => (el.textContent = contact.phoneDisplay));
-
-  /* ==========================================================================
-     2. Portfolio (rendered from site-config.js)
-     ========================================================================== */
-  const casesWrap = $("[data-cases]");
-  const serviceForCategory = (p) =>
-    p.enquiryService || (/landing/i.test(p.category || "") ? "Landing Page" : /website/i.test(p.category || "") ? "Business Website" : "Other");
-
-  const buildCase = (p, idx, total) => {
-    const img = p.images || {};
-    const el = document.createElement("article");
-    el.className = "case reveal";
-    el.dataset.category = p.category || "";
-    el.style.setProperty("--i", idx);
-    if (p.tint) el.style.setProperty("--tint", p.tint);
-    el.setAttribute("aria-label", `${p.title}${p.subtitle ? " — " + p.subtitle : ""}`);
-
-    const pad = (n) => String(n).padStart(2, "0");
-    const demo = isHttp(p.demoUrl) ? p.demoUrl.trim() : "";
-    const alt = p.alt || `${p.title} — ${p.subtitle || p.category || "project"} preview`;
-
-    const shot = img.desktop
-      ? `<img class="shot" src="${esc(img.desktop)}"${
-          img.desktopSmall ? ` srcset="${esc(img.desktopSmall)} 800w, ${esc(img.desktop)} 1600w" sizes="(min-width: 1024px) 50vw, 92vw"` : ""
-        } width="1600" height="1000" alt="${esc(alt)}" loading="lazy" decoding="async">`
-      : `<div class="case__placeholder" aria-hidden="true">${esc((p.title || "V").charAt(0))}</div>`;
-    const full =
-      img.desktop && img.fullPage
-        ? `<img class="shot-full" data-src="${esc(img.fullPage)}"${img.fullPageSmall ? ` data-src-small="${esc(img.fullPageSmall)}"` : ""} alt="" decoding="async">`
-        : "";
-    const phone = img.mobile
-      ? `<div class="case__phone" aria-hidden="true"><div class="phone"><div class="phone__screen"><img src="${esc(img.mobile)}" width="480" height="1039" alt="" loading="lazy" decoding="async">${
-          img.mobileFull ? `<img class="shot-full" data-src="${esc(img.mobileFull)}" alt="" decoding="async">` : ""
-        }</div></div></div>`
-      : "";
-    const highlights =
-      Array.isArray(p.highlights) && p.highlights.length
-        ? `<ul class="case__highlights">${p.highlights.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>`
-        : "";
-    const hint = full ? `<span class="case__hint">${mqFine.matches ? "Hover to scroll the page" : "Live page preview"}</span>` : "";
-
-    el.innerHTML = `
-      <div class="case__inner">
-        <div class="case__media">
-          <div class="frame case__browser">
-            <div class="frame__bar"><i></i><i></i><i></i><span class="frame__url"><svg aria-hidden="true"><use href="#i-lock"/></svg>${esc(
-              p.title
-            )}</span></div>
-            <div class="frame__view">${shot}${full}</div>
-          </div>
-          ${phone}
-          ${hint}
-        </div>
-        <div class="case__info">
-          <div class="case__meta">
-            <span>${pad(idx + 1)} / ${pad(total)}</span>
-            ${p.category ? `<span class="case__cat">${esc(p.category)}</span>` : ""}
-            ${p.label ? `<span>${esc(p.label)}</span>` : ""}
-          </div>
-          <h3 class="case__title">${esc(p.title)}</h3>
-          ${p.subtitle ? `<p class="case__subtitle">${esc(p.subtitle)}</p>` : ""}
-          ${p.description ? `<p class="case__desc">${esc(p.description)}</p>` : ""}
-          ${highlights}
-          <div class="case__actions">
-            ${
-              demo
-                ? `<a class="btn btn--gold" href="${esc(demo)}" target="_blank" rel="noopener noreferrer"><span>${esc(
-                    p.demoLabel || "View Live Demo"
-                  )}</span><svg class="btn__icon" aria-hidden="true"><use href="#i-arrow-ur"/></svg><span class="sr-only">(${esc(
-                    p.title
-                  )}, opens in a new tab)</span></a>`
-                : ""
-            }
-            <a class="case__similar" href="#enquiry" data-prefill-service="${esc(serviceForCategory(p))}" data-prefill-note="${esc(
-              `I'd like a project similar to ${p.title}.`
-            )}">Start a similar project<svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          </div>
-        </div>
-      </div>`;
-    return el;
-  };
-
-  const loadPreview = (caseEl) => {
-    $$(".shot-full", caseEl).forEach((img) => {
-      if (img.src) return;
-      const box = img.parentElement;
-      const small = img.dataset.srcSmall;
-      const needed = box.clientWidth * (window.devicePixelRatio || 1);
-      img.addEventListener(
-        "load",
-        () => {
-          box.classList.add("is-ready");
-          measureCase(caseEl);
-        },
-        { once: true }
-      );
-      img.src = small && needed < 900 ? small : img.dataset.src;
-    });
-  };
-
-  const measureCase = (caseEl) => {
-    const boxes = $$(".is-ready", caseEl);
-    if (!boxes.length) return;
-    // One shared duration per project so desktop and phone previews move in sync.
-    const main = $(".frame__view.is-ready", caseEl) || boxes[0];
-    const mainImg = $(".shot-full", main);
-    const mainShift = Math.max(0, mainImg.offsetHeight - main.clientHeight);
-    const dur = clamp(mainShift / 300, 4, 12);
-    boxes.forEach((box) => {
-      const img = $(".shot-full", box);
-      const shift = Math.max(0, img.offsetHeight - box.clientHeight);
-      box.style.setProperty("--shift", `${shift}px`);
-      box.style.setProperty("--dur", `${(mqFine.matches ? dur : dur * 1.7).toFixed(2)}s`);
-    });
-  };
-
-  const renderProjects = () => {
-    if (!casesWrap) return;
-    const projects = (cfg.projects || []).filter((p) => p && p.visible !== false && p.title);
-    casesWrap.innerHTML = "";
-    projects.forEach((p, i) => casesWrap.appendChild(buildCase(p, i, projects.length)));
-    casesWrap.classList.toggle("is-stacked", projects.length > 1);
-
-    // Filters (only when there is something to filter)
-    const box = $("[data-filters]");
-    const cats = [...new Set(projects.map((p) => p.category).filter(Boolean))];
-    if (box && cats.length > 1 && projects.length > 2) {
-      const items = [["All", "*", projects.length], ...cats.map((c) => [c, c, projects.filter((p) => p.category === c).length])];
-      box.innerHTML = items
-        .map(
-          ([label, val, n], i) =>
-            `<button type="button" class="filter" data-filter="${esc(val)}" aria-pressed="${i === 0}">${esc(label)}<sup>${n}</sup></button>`
-        )
-        .join("");
-      box.hidden = false;
-      box.addEventListener("click", (e) => {
-        const b = e.target.closest("[data-filter]");
-        if (!b) return;
-        $$(".filter", box).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-        const f = b.dataset.filter;
-        let i = 0;
-        $$(".case", casesWrap).forEach((c) => {
-          const show = f === "*" || c.dataset.category === f;
-          c.classList.toggle("is-filtered-out", !show);
-          if (show) {
-            c.style.setProperty("--i", i++);
-            c.classList.add("is-in");
-            loadPreview(c);
-            measureCase(c); // sizes go stale if the window was resized while this case was hidden
-          }
-        });
-        casesWrap.classList.toggle("is-stacked", i > 1);
-        remeasure();
-      });
-    }
-
-    // Lazy-load scrolling previews shortly before they enter the viewport
-    const cases = $$(".case", casesWrap);
-    const io = new IntersectionObserver(
-      (entries) =>
+  /* ---------- Reveal animations ---------- */
+  const reveals = $$(".reveal");
+  if (reveals.length) {
+    if (mqReduce.matches || !("IntersectionObserver" in window)) {
+      reveals.forEach((el) => el.classList.add("is-in"));
+    } else {
+      const io = new IntersectionObserver((entries) => {
         entries.forEach((en) => {
           if (!en.isIntersecting) return;
-          io.unobserve(en.target);
-          loadPreview(en.target);
-        }),
-      { rootMargin: "400px 0px" }
-    );
-    cases.forEach((c) => io.observe(c));
-
-    // On touch screens, gently auto-scroll the preview that is in view
-    if (!mqFine.matches && !mqReduce.matches) {
-      const playIO = new IntersectionObserver(
-        (entries) => entries.forEach((en) => en.target.classList.toggle("is-playing", en.intersectionRatio >= 0.5)),
-        { threshold: [0, 0.5, 1] }
-      );
-      cases.forEach((c) => playIO.observe(c));
+          const el = en.target;
+          const step = parseFloat(el.style.getPropertyValue("--stagger")) || 0;
+          setTimeout(() => el.classList.add("is-in"), step * 90);
+          io.unobserve(el);
+        });
+      }, { rootMargin: "0px 0px -4% 0px", threshold: 0.05 });
+      reveals.forEach((el) => io.observe(el));
     }
-    window.addEventListener(
-      "resize",
-      debounce(() => cases.forEach(measureCase), 200)
-    );
-  };
-  renderProjects();
+  }
 
-  /* ==========================================================================
-     3. Reveal on scroll
-     ========================================================================== */
-  const revealIO =
-    "IntersectionObserver" in window
-      ? new IntersectionObserver(
-          (entries) =>
-            entries.forEach((en) => {
-              if (!en.isIntersecting) return;
-              const el = en.target;
-              revealIO.unobserve(el);
-              // Grouped items reveal in sequence (90 ms apart) via a timed class rather than animation-delay
-              const step = mqReduce.matches ? 0 : parseFloat(el.style.getPropertyValue("--stagger")) || 0;
-              if (step > 0) setTimeout(() => el.classList.add("is-in"), step * 90);
-              else el.classList.add("is-in");
-            }),
-          { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }
-        )
-      : null;
-  $$(".reveal").forEach((el) => (revealIO ? revealIO.observe(el) : el.classList.add("is-in")));
-
-  // Pause decorative loops (glows, floating frames, marquee…) while off-screen
+  /* ---------- Pause decorative loops off-screen ---------- */
   if ("IntersectionObserver" in window) {
     const zoneIO = new IntersectionObserver(
       (entries) => entries.forEach((en) => en.target.classList.toggle("is-offscreen", !en.isIntersecting)),
       { rootMargin: "120px 0px" }
     );
-    $$(".hero, .marquee, .note, .contact").forEach((z) => zoneIO.observe(z));
+    $$("[data-decoration-zone]").forEach((el) => zoneIO.observe(el));
   }
 
-  /* ==========================================================================
-     4. Philosophy statement — words light up while scrolling
-     ========================================================================== */
-  const statement = $("[data-words]");
-  if (statement) {
-    let n = 0;
-    const walk = (node) => {
-      Array.from(node.childNodes).forEach((ch) => {
-        if (ch.nodeType === 3) {
-          const frag = document.createDocumentFragment();
-          ch.textContent.split(/(\s+)/).forEach((part) => {
-            if (!part) return;
-            if (/^\s+$/.test(part)) frag.appendChild(document.createTextNode(part));
-            else {
-              const s = document.createElement("span");
-              s.className = "w";
-              s.style.setProperty("--i", n++);
-              s.textContent = part;
-              frag.appendChild(s);
-            }
-          });
-          ch.replaceWith(frag);
-        } else if (ch.nodeType === 1) walk(ch);
-      });
-    };
-    walk(statement);
-    statement.style.setProperty("--n", n);
-  }
-
-  /* ==========================================================================
-     5. Navigation, progress & scroll-linked effects (one rAF loop)
-     ========================================================================== */
+  /* ---------- Navigation: scroll state + progress ---------- */
   const nav = $("[data-nav]");
   const progressBar = $("[data-progress]");
-  const hero = $(".hero");
-  const stageEl = $("[data-stage]");
-  const timeline = $("[data-timeline]");
-  const timelineFill = timeline ? $(".timeline__fill", timeline) : null;
-  const steps = timeline ? $$(".step", timeline) : [];
-  const fab = $("[data-fab]");
-  let menuOpen = false;
-  let lastY = window.scrollY;
   let ticking = false;
-  let stepMarks = [];
-  let fabBlocked = false;
-  let heroH = 1;
-  let stack = []; // visible case studies + their (cached) sticky offsets
-  let needsMeasure = true;
-
-  // Write a CSS custom property only when its value actually changes — unchanged
-  // writes would still invalidate style, so this keeps idle sections free.
-  const setVar = (el, name, value) => {
-    const memo = el._v || (el._v = {});
-    if (memo[name] !== value) {
-      memo[name] = value;
-      el.style.setProperty(name, value);
-    }
-  };
-
-  const measureTimeline = () => {
-    if (!timeline) return;
-    const rail = $(".timeline__rail", timeline).getBoundingClientRect();
-    const vertical = rail.height > rail.width;
-    stepMarks = steps.map((s) => {
-      const node = $(".step__node", s).getBoundingClientRect();
-      return vertical ? (node.top + node.height / 2 - rail.top) / rail.height : (node.left + node.width / 2 - rail.left) / rail.width;
-    });
-  };
-
-  // Geometry that only changes on resize / filtering — measured once, not every frame
-  const measure = () => {
-    needsMeasure = false;
-    heroH = hero ? Math.max(1, hero.offsetHeight) : 1;
-    stack = casesWrap
-      ? $$(".case:not(.is-filtered-out)", casesWrap).map((el) => ({ el, top: parseFloat(getComputedStyle(el).top) || 0 }))
-      : [];
-    measureTimeline();
-  };
+  let menuOpen = false;
 
   const update = () => {
-    ticking = false;
-    if (needsMeasure) measure();
-
-    // 1) Read everything first…
     const y = window.scrollY;
-    const vh = window.innerHeight;
-    const max = document.documentElement.scrollHeight - vh;
-    const sRect = statement && !mqTouch.matches ? statement.getBoundingClientRect() : null;
-    const tRect = timeline ? timeline.getBoundingClientRect() : null;
-    const stacking = stack.length > 1 && mqStack.matches && casesWrap.classList.contains("is-stacked") && !mqReduce.matches;
-    const caseTops = stacking ? stack.map((c) => c.el.getBoundingClientRect().top) : null;
-
-    // 2) …then write, so a frame never forces an extra style/layout pass
-    if (nav) {
-      nav.classList.toggle("is-scrolled", y > 24);
-      if (!menuOpen) {
-        if (y > lastY + 6 && y > vh * 0.9) nav.classList.add("is-hidden");
-        else if (y < lastY - 6 || y < vh * 0.5) nav.classList.remove("is-hidden");
-      }
-    }
-    lastY = y;
-
-    if (progressBar) setVar(progressBar, "--progress", max > 0 ? (y / max).toFixed(4) : "0");
-    if (stageEl && !mqReduce.matches) setVar(stageEl, "--hero-p", clamp(y / heroH, 0, 1).toFixed(3));
-
-    if (sRect) setVar(statement, "--p", clamp((vh * 0.85 - sRect.top) / (sRect.height + vh * 0.35), 0, 1).toFixed(3));
-
-    if (tRect) {
-      const p = clamp((vh * 0.72 - tRect.top) / Math.max(1, tRect.height * 0.9), 0, 1);
-      if (timelineFill) setVar(timelineFill, "--tl", p.toFixed(3));
-      steps.forEach((s, i) => s.classList.toggle("is-lit", p >= (stepMarks[i] || 0) - 0.01 && p > 0));
-    }
-
-    // Stacked case studies: the covered card recedes as the next one arrives
-    stack.forEach((c, i) => {
-      let s = 0;
-      if (stacking && i < stack.length - 1) s = clamp((vh - caseTops[i + 1]) / Math.max(1, vh - stack[i + 1].top), 0, 1);
-      setVar(c.el, "--shrink", s.toFixed(3));
-    });
-
-    if (fab) fab.classList.toggle("is-visible", y > vh * 0.85 && !fabBlocked && !menuOpen);
+    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    if (nav) nav.classList.toggle("is-scrolled", y > 24);
+    if (progressBar) setVar(progressBar, "--progress", String(clamp(y / max, 0, 1)));
+    ticking = false;
   };
   const requestUpdate = () => {
-    if (!ticking) {
-      ticking = true;
-      requestAnimationFrame(update);
-    }
-  };
-  const remeasure = () => {
-    needsMeasure = true;
-    requestUpdate();
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
   };
   window.addEventListener("scroll", requestUpdate, { passive: true });
-  window.addEventListener("resize", debounce(remeasure, 150));
-  window.addEventListener("load", remeasure);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(remeasure);
+  window.addEventListener("resize", debounce(requestUpdate, 150));
+  window.addEventListener("load", requestUpdate);
   update();
 
-  // Hide the floating WhatsApp button where it would compete with the main CTAs
-  if (fab && "IntersectionObserver" in window) {
-    const blockers = new Set();
-    const fabIO = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((en) => (en.isIntersecting ? blockers.add(en.target) : blockers.delete(en.target)));
-        fabBlocked = blockers.size > 0;
-        requestUpdate();
-      },
-      { threshold: 0.12 }
-    );
-    $$("#enquiry, #contact, .footer").forEach((el) => fabIO.observe(el));
-  }
-
-  // Scrollspy
-  const spyLinks = $$("[data-spy]");
-  if (spyLinks.length && "IntersectionObserver" in window) {
-    const map = new Map(spyLinks.map((a) => [a.dataset.spy, a]));
-    const spyIO = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((en) => {
-          if (!en.isIntersecting) return;
-          const id = en.target.id === "enquiry" || en.target.id === "why" ? null : en.target.id;
-          spyLinks.forEach((a) => a.classList.toggle("is-active", !!id && a.dataset.spy === id));
-        }),
-      { rootMargin: "-45% 0px -50% 0px" }
-    );
-    $$("main section[id]").forEach((s) => (map.has(s.id) || s.id === "enquiry" || s.id === "why" || s.id === "top" ? spyIO.observe(s) : null));
-  }
-
-  /* ==========================================================================
-     6. Mobile menu
-     ========================================================================== */
+  /* ---------- Accessible mobile menu ---------- */
   const menu = $("[data-menu]");
   const toggle = $("[data-menu-toggle]");
-  const mainEl = $("#main");
-  const footerEl = $(".footer");
-  const setInert = (on) =>
-    [mainEl, footerEl, fab].forEach((el) => {
-      if (!el) return;
-      if (on) el.setAttribute("inert", "");
-      else el.removeAttribute("inert");
-    });
-  const openMenu = () => {
-    if (!menu || menuOpen) return;
-    menuOpen = true;
-    menu.hidden = false;
-    requestAnimationFrame(() => requestAnimationFrame(() => menu.classList.add("is-open")));
-    toggle.setAttribute("aria-expanded", "true");
-    $(".sr-only", toggle).textContent = "Close menu";
-    nav.classList.add("is-menu");
-    nav.classList.remove("is-hidden");
-    document.documentElement.style.overflow = "hidden";
-    setInert(true);
-    requestUpdate();
-  };
-  const closeMenu = (restoreFocus = true) => {
-    if (!menu || !menuOpen) return;
-    menuOpen = false;
-    menu.classList.remove("is-open");
-    toggle.setAttribute("aria-expanded", "false");
-    $(".sr-only", toggle).textContent = "Open menu";
-    nav.classList.remove("is-menu");
-    document.documentElement.style.overflow = "";
-    setInert(false);
-    setTimeout(() => {
-      if (!menuOpen) menu.hidden = true;
-    }, 650);
-    if (restoreFocus) toggle.focus();
-    requestUpdate();
-  };
   if (menu && toggle) {
+    const mainEl = $("#main");
+    const footerEl = $(".footer");
+    const setInert = (on) => [mainEl, footerEl].forEach((el) => el && (el.inert = on));
+
+    const openMenu = () => {
+      menuOpen = true;
+      menu.hidden = false;
+      nav && nav.classList.add("is-menu");
+      document.documentElement.style.overflow = "hidden";
+      setInert(true);
+      toggle.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(() => menu.classList.add("is-open"));
+      $$("a, button", menu).filter((el) => el.offsetParent !== null)[0]?.focus();
+    };
+    const closeMenu = (restoreFocus = true) => {
+      menuOpen = false;
+      menu.classList.remove("is-open");
+      nav && nav.classList.remove("is-menu");
+      document.documentElement.style.overflow = "";
+      setInert(false);
+      toggle.setAttribute("aria-expanded", "false");
+      if (restoreFocus) toggle.focus();
+      setTimeout(() => { if (!menuOpen) menu.hidden = true; }, 700);
+    };
+
     toggle.addEventListener("click", () => (menuOpen ? closeMenu() : openMenu()));
     $$("[data-menu-close]", menu).forEach((el) => el.addEventListener("click", () => closeMenu()));
-    $$("[data-menu-link]", menu).forEach((a) =>
-      a.addEventListener("click", (e) => {
-        const target = $(a.getAttribute("href"));
-        if (!target) return;
-        e.preventDefault();
-        closeMenu(false);
-        requestAnimationFrame(() => {
-          target.scrollIntoView({ behavior: mqReduce.matches ? "auto" : "smooth", block: "start" });
-          history.replaceState(null, "", a.getAttribute("href"));
-        });
-      })
-    );
+    $$("[data-menu-link]", menu).forEach((a) => a.addEventListener("click", () => closeMenu(false)));
     document.addEventListener("keydown", (e) => {
       if (!menuOpen) return;
       if (e.key === "Escape") closeMenu();
-      if (e.key === "Tab") {
-        const focusables = [toggle, ...$$("a, button", menu)].filter((el) => el.offsetParent !== null);
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      if (e.key !== "Tab") return;
+      const focusables = [toggle, ...$$("a, button", menu)].filter((el) => el.offsetParent !== null);
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
     window.matchMedia("(min-width: 1180px)").addEventListener("change", (e) => e.matches && closeMenu(false));
   }
 
-  /* ==========================================================================
-     7. Hero — pointer parallax + live site preview
-     ========================================================================== */
-  const stage = $("[data-stage]");
-  const rig = $("[data-rig]");
-  if (stage && rig && hero && mqFine.matches && !mqReduce.matches) {
-    const layers = $$(".layer", rig).map((el) => ({ el, d: parseFloat(el.dataset.depth) || 0.5 }));
-    let tx = 0;
-    let ty = 0;
-    let cx = 0;
-    let cy = 0;
-    let raf = 0;
-    const loop = () => {
-      cx += (tx - cx) * 0.07;
-      cy += (ty - cy) * 0.07;
-      rig.style.setProperty("--ry", `${(cx * 4.5).toFixed(3)}deg`);
-      rig.style.setProperty("--rx", `${(-cy * 3.2).toFixed(3)}deg`);
-      layers.forEach(({ el, d }) => {
-        el.style.setProperty("--lx", `${(cx * d * 16).toFixed(2)}px`);
-        el.style.setProperty("--ly", `${(cy * d * 11).toFixed(2)}px`);
-      });
-      raf = Math.abs(tx - cx) > 0.0015 || Math.abs(ty - cy) > 0.0015 ? requestAnimationFrame(loop) : 0;
-    };
-    hero.addEventListener("pointermove", (e) => {
-      tx = (e.clientX / window.innerWidth - 0.5) * 2;
-      ty = (e.clientY / window.innerHeight - 0.5) * 2;
-      if (!raf) raf = requestAnimationFrame(loop);
-    });
-    hero.addEventListener("pointerleave", () => {
-      tx = 0;
-      ty = 0;
-      if (!raf) raf = requestAnimationFrame(loop);
-    });
+  /* ---------- Page hydration from data modules ---------- */
+  if (UI && D && D.get) {
+    UI.fillEmptyStates();
+    hydrate();
+    UI.initFilters();
+    UI.initLightbox();
   }
 
-  const heroFrame = $("[data-hero-frame]");
-  if (heroFrame && !mqReduce.matches) {
-    const img = $(".frame__scroll", heroFrame);
-    const view = img.parentElement;
-    const setShift = () => {
-      const shift = Math.max(0, img.offsetHeight - view.clientHeight);
-      heroFrame.style.setProperty("--shift", `${shift}px`);
-      heroFrame.style.setProperty("--dur", `${clamp(shift / 60, 26, 70).toFixed(1)}s`);
-    };
-    const start = () => {
-      const small = img.dataset.srcSmall;
-      img.addEventListener(
-        "load",
-        () => {
-          setShift();
-          heroFrame.classList.add("is-scrolling");
-          window.addEventListener("resize", debounce(setShift, 200));
-        },
-        { once: true }
+  function hydrate() {
+    const page = document.body.dataset.page;
+    const get = D.get;
+    const esc = UI.esc.bind(UI);
+    const fmtDate = UI.fmtDate.bind(UI);
+    const dateRange = UI.dateRange.bind(UI);
+    const sectionHead = UI.sectionHead.bind(UI);
+    const href = UI.href;
+    const asset = UI.asset;
+    const tags = UI.tags.bind(UI);
+    const emptyState = UI.emptyState.bind(UI);
+    const projectCard = UI.projectCard.bind(UI);
+    const achievementCard = UI.achievementCard.bind(UI);
+    const tag = (t) => `<span class="tag">${esc(t)}</span>`;
+    const experienceRow = UI.experienceRow.bind(UI);
+    const learningRow = UI.learningRow.bind(UI);
+
+    /* Normalise root-relative links injected by data renderers */
+    $$('a[href^="/"]', document).forEach((a) => {
+      const raw = a.getAttribute("href");
+      if (!/^\/(?:assets|favicon|site\.webmanifest)/.test(raw)) a.setAttribute("href", href(raw));
+    });
+
+    /* HOMEPAGE */
+    if (page === "home") {
+      const projects = get.projects();
+      const achievements = get.achievements();
+      const learning = get.learning();
+      const experience = get.experience();
+      const skills = get.skills();
+      const explorations = get.explorations();
+
+      mount("[data-home-featured]", projects.filter((p) => p.featured).slice(0, 3), (list) =>
+        list.length
+          ? `<div class="editorial-grid editorial-grid--3">${list.map((p) => projectCard(p, true)).join("")}</div>`
+          : emptyState("Featured projects will appear here", "Add published projects with featured: true to highlight them on the homepage.")
       );
-      img.src = small && view.clientWidth * (window.devicePixelRatio || 1) < 900 ? small : img.dataset.src;
-    };
-    // Begin only after the page has fully loaded — never competes with first paint.
-    if (document.readyState === "complete") setTimeout(start, 1200);
-    else window.addEventListener("load", () => setTimeout(start, 1200), { once: true });
-    if ("IntersectionObserver" in window) {
-      new IntersectionObserver(([en]) => heroFrame.classList.toggle("is-paused", !en.isIntersecting)).observe(heroFrame);
-    }
-  }
-
-  /* Service images: if one ever fails to load, remove it so the card keeps its dark
-     window instead of showing a broken-image box. */
-  $$(".service__media img").forEach((img) => img.addEventListener("error", () => img.remove(), { once: true }));
-
-  /* ==========================================================================
-     8. Micro-interactions: spotlight cards, magnetic buttons
-     ========================================================================== */
-  if (mqFine.matches && !mqReduce.matches) {
-    $$("[data-spotlight]").forEach((card) =>
-      card.addEventListener("pointermove", (e) => {
-        const r = card.getBoundingClientRect();
-        card.style.setProperty("--mx", `${(e.clientX - r.left).toFixed(0)}px`);
-        card.style.setProperty("--my", `${(e.clientY - r.top).toFixed(0)}px`);
-      })
-    );
-    $$("[data-magnetic]").forEach((btn) => {
-      btn.addEventListener("pointermove", (e) => {
-        const r = btn.getBoundingClientRect();
-        btn.style.setProperty("--tx", `${((e.clientX - (r.left + r.width / 2)) * 0.16).toFixed(1)}px`);
-        btn.style.setProperty("--ty", `${((e.clientY - (r.top + r.height / 2)) * 0.26).toFixed(1)}px`);
-      });
-      btn.addEventListener("pointerleave", () => {
-        btn.style.setProperty("--tx", "0px");
-        btn.style.setProperty("--ty", "0px");
-      });
-    });
-  }
-
-  /* ==========================================================================
-     9. "Why" section — inspection mode toggle
-     ========================================================================== */
-  const inspect = $("[data-inspect]");
-  if (inspect) {
-    const sw = $("[data-inspect-toggle]", inspect);
-    let touched = false;
-    const set = (on) => {
-      sw.setAttribute("aria-checked", String(on));
-      inspect.classList.toggle("is-on", on);
-    };
-    sw.addEventListener("click", () => {
-      touched = true;
-      set(sw.getAttribute("aria-checked") !== "true");
-    });
-    if ("IntersectionObserver" in window) {
-      const io = new IntersectionObserver(
-        ([en]) => {
-          if (en.isIntersecting && en.intersectionRatio >= 0.55) {
-            io.disconnect();
-            setTimeout(() => !touched && set(true), 1100);
-          }
-        },
-        { threshold: [0, 0.55] }
+      mount("[data-home-achievements]", achievements.slice(0, 3), (list) =>
+        list.length
+          ? `<div class="editorial-grid editorial-grid--3">${list.map((a) => achievementCard(a, true)).join("")}</div>`
+          : emptyState("Recent achievements will appear here", "Certificates, awards and recognitions will be listed as they are added.")
       );
-      io.observe(inspect);
+      mount("[data-home-learning]", learning.slice(0, 3), (list) =>
+        list.length
+          ? `<div class="record-stack">${list.map(learningRow).join("")}</div>`
+          : emptyState("Current learning will appear here", "Ongoing study, courses and self-directed research will be documented here.")
+      );
+      mount("[data-home-experience]", experience.slice(0, 3), (list) =>
+        list.length
+          ? `<div class="experience-list">${list.map(experienceRow).join("")}</div>`
+          : emptyState("Professional experience will appear here", "Roles, internships, ventures and collaborations will be added as they happen.")
+      );
+      mount("[data-home-skills]", skills.slice(0, 12), (list) =>
+        list.length
+          ? `<ul class="tag-list tag-list--large">${list.map((s) => `<li><a class="tag" href="${href("/skills/")}">${esc(s.name)}</a></li>`).join("")}</ul>`
+          : emptyState("Skills overview will appear here", "Skills are recorded with their learning status — no automatic expertise claims.")
+      );
+      mount("[data-home-explorations]", explorations, (list) =>
+        list.length
+          ? `<ul class="exploration-pills">${list.map((e) => `<li><a href="${href("/explorations/#" + encodeURIComponent(e.slug))}" class="exploration-pill">${esc(e.title)}</a></li>`).join("")}</ul>`
+          : emptyState("Fields of interest will appear here", "New disciplines can be added at any time.")
+      );
+      mount("[data-home-timeline]", get.journey().slice(0, 6), timelineList);
     }
-  }
 
-  /* ==========================================================================
-     10. FAQ accordion (native <details>, animated)
-     ========================================================================== */
-  const items = $$(".qa");
-  const animate = (d, open) => {
-    const body = $(".qa__a", d);
-    if (body._anim) body._anim.cancel();
-    if (open) {
-      d.classList.remove("is-closing");
-      d.open = true;
-      const h = body.scrollHeight;
-      body._anim = body.animate([{ height: "0px", opacity: 0 }, { height: `${h}px`, opacity: 1 }], {
-        duration: 520,
-        easing: "cubic-bezier(.16,1,.3,1)",
-      });
-    } else {
-      d.classList.add("is-closing");
-      const h = body.offsetHeight;
-      body._anim = body.animate([{ height: `${h}px`, opacity: 1 }, { height: "0px", opacity: 0 }], {
-        duration: 380,
-        easing: "cubic-bezier(.65,0,.35,1)",
-      });
-      body._anim.onfinish = () => {
-        d.open = false;
-        d.classList.remove("is-closing");
-      };
-    }
-    body._anim.addEventListener("finish", () => (body._anim = null));
-  };
-  items.forEach((d) =>
-    $("summary", d).addEventListener("click", (e) => {
-      if (mqReduce.matches || !Element.prototype.animate) return;
-      e.preventDefault();
-      const opening = !d.open || d.classList.contains("is-closing");
-      if (opening) items.forEach((o) => o !== d && o.open && !o.classList.contains("is-closing") && animate(o, false));
-      animate(d, opening);
-    })
-  );
-
-  /* ==========================================================================
-     11. Copy phone number
-     ========================================================================== */
-  $$("[data-copy-phone]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      const label = $("[data-copy-label]", btn);
-      const ok = await copyText(contact.phoneDisplay);
-      if (ok) {
-        if (label) label.textContent = "Copied";
-        toast(`${contact.phoneDisplay} copied to clipboard`);
-        setTimeout(() => label && (label.textContent = "Copy Number"), 2400);
-      } else {
-        toast(`Couldn't copy automatically — the number is ${contact.phoneDisplay}`);
+    /* PROJECTS */
+    if (page === "projects") {
+      const list = get.projects();
+      const cats = [...new Set(list.map((p) => p.category || "Other"))];
+      const filterBar = $("[data-project-filters]");
+      if (filterBar) {
+        filterBar.innerHTML = cats.length > 1
+          ? `<div class="filter-bar" data-filter-group="[data-project-grid] [data-filter-item]" role="group" aria-label="Filter projects by category">` +
+              `<button type="button" class="filter is-active" data-filter="*" aria-pressed="true">All <span>${list.length}</span></button>` +
+              cats.map((c) => `<button type="button" class="filter" data-filter="${esc(c)}" aria-pressed="false">${esc(c)} <span>${list.filter((p) => (p.category || "Other") === c).length}</span></button>`).join("") +
+            `</div><p class="filter-status" data-filter-status aria-live="polite">${list.length} of ${list.length} shown</p>`
+          : "";
       }
-    })
-  );
-
-  /* ==========================================================================
-     12. Project request form → WhatsApp
-     ========================================================================== */
-  const form = $("[data-form]");
-  if (!form) return;
-  const statusBox = $("[data-form-status]", form);
-  const retryLink = $("[data-wa-retry]", form);
-  const copyMsgBtn = $("[data-copy-message]", form);
-  const descEl = form.elements.description;
-  const countEl = $("[data-count]", form);
-  const order = ["name", "brand", "phone", "email", "service", "budget", "description", "reference"];
-  let lastMessage = "";
-
-  // Wire hints/errors for assistive tech
-  ["name", "brand", "phone", "email", "description", "reference"].forEach((n) => {
-    const el = form.elements[n];
-    const ids = [`${el.id}-hint`, `${el.id}-err`].filter((id) => document.getElementById(id));
-    if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
-  });
-
-  const wrapOf = (name) => (name === "service" ? $("#f-service") : name === "budget" ? $("#f-budget") : form.elements[name].closest(".field"));
-  const setError = (name, msg) => {
-    const wrap = wrapOf(name);
-    if (!wrap) return;
-    const err = $(".field__error", wrap);
-    if (err) err.textContent = msg || "";
-    wrap.classList.toggle("is-invalid", !!msg);
-    const el = form.elements[name];
-    if (el && el.nodeType === 1) el.setAttribute("aria-invalid", msg ? "true" : "false");
-  };
-
-  const normalisePhone = (raw) => {
-    const s = String(raw || "").trim();
-    const plus = s.startsWith("+");
-    let d = s.replace(/[^\d]/g, "");
-    if (!d) return null;
-    if (!plus) {
-      if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
-      if (d.length === 10 && /^[6-9]/.test(d)) return `+91 ${d.slice(0, 5)} ${d.slice(5)}`;
-      if (d.length === 12 && d.startsWith("91") && /^[6-9]/.test(d.slice(2))) return `+91 ${d.slice(2, 7)} ${d.slice(7)}`;
-      return null;
+      mount("[data-project-grid]", list, (items) =>
+        items.length
+          ? `<div class="editorial-grid editorial-grid--2">${items.map((p) => projectCard(p)).join("")}</div>`
+          : emptyState("Projects will be published here", "Real projects, experiments and case studies will appear here as they are completed and documented.")
+      , "data-category");
     }
-    if (d.startsWith("91")) return d.length === 12 && /^[6-9]/.test(d.slice(2)) ? `+91 ${d.slice(2, 7)} ${d.slice(7)}` : null;
-    return d.length >= 8 && d.length <= 15 ? `+${d}` : null;
-  };
-  const normaliseUrl = (raw) => {
-    const s = String(raw || "").trim();
-    if (!s) return "";
-    try {
-      const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
-      return /\./.test(u.hostname) && !/\s/.test(s) ? u.href : null;
-    } catch (_) {
-      return null;
+
+    /* PROJECT DETAIL */
+    if (page === "project-detail") {
+      const slug = decodeURIComponent((window.location.pathname.match(/\/projects\/([^/]+)/) || [])[1] || "");
+      const p = get.project(slug);
+      const host = $("[data-project-detail]");
+      if (host) {
+        if (!p) {
+          document.title = "Project not found | VANTERA";
+          host.innerHTML = emptyState("Project not found", "This project may be unpublished or the address may be incorrect.");
+        } else {
+          document.title = `${p.title} | VANTERA`;
+          const desc = p.description || p.summary || "";
+          /* Per-project metadata: the template is shared, so canonical and social tags
+             are resolved to the requested slug. */
+          const canonicalUrl = (window.VANTERA_URL.SITE || window.location.origin) + window.location.pathname;
+          const setMeta = (selector, attr, value) => {
+            const el = $(selector);
+            if (el) el.setAttribute(attr, value);
+          };
+          setMeta('link[rel="canonical"]', "href", canonicalUrl);
+          setMeta('meta[property="og:url"]', "content", canonicalUrl);
+          setMeta('meta[property="og:title"]', "content", `${p.title} | VANTERA`);
+          setMeta('meta[property="og:description"]', "content", desc || "A project in the VANTERA archive of Rohit Saha.");
+          setMeta('meta[name="twitter:title"]', "content", `${p.title} | VANTERA`);
+          setMeta('meta[name="twitter:description"]', "content", desc || "A project in the VANTERA archive of Rohit Saha.");
+          setMeta('meta[name="description"]', "content", desc || "A project in the VANTERA archive of Rohit Saha.");
+          if (p.image) setMeta('meta[property="og:image"]', "content", (window.VANTERA_URL.SITE || window.location.origin) + "/" + String(p.image).replace(/^\//, ""));
+          const links = UI.linkList(p.links);
+          const related = p.relatedExplorations || [];
+          host.innerHTML =
+            `<article class="detail-article">` +
+              `<nav class="breadcrumb" aria-label="Breadcrumb"><a href="${href("/projects/")}">Projects</a><span aria-hidden="true">/</span><span>${esc(p.title)}</span></nav>` +
+              `<header class="detail-header reveal">` +
+                `<div class="detail-header__meta">${p.category ? `<span class="tag tag--accent">${esc(p.category)}</span>` : ""}${p.status ? tag(p.status) : ""}${p.date ? `<time datetime="${esc(p.date)}">${esc(fmtDate(p.date))}</time>` : ""}</div>` +
+                `<h1 class="page-title">${esc(p.title)}</h1>` +
+                (p.subtitle ? `<p class="detail-header__subtitle">${esc(p.subtitle)}</p>` : "") +
+                (p.summary ? `<p class="lead">${esc(p.summary)}</p>` : "") +
+              `</header>` +
+              (p.image
+                ? `<figure class="detail-figure reveal"><img src="${asset(p.image)}" alt="${esc(p.imageAlt || p.title)}" loading="lazy">${p.imageAlt ? `<figcaption>${esc(p.imageAlt)}</figcaption>` : ""}</figure>`
+                : "") +
+              (desc
+                ? `<div class="prose reveal">${desc.split(/\n{2,}/).map((para) => `<p>${esc(para)}</p>`).join("")}</div>`
+                : `<div class="reveal">${emptyState("Detailed notes to be added", "A fuller write-up will appear here when the project is documented.")}</div>`) +
+              (links.length
+                ? `<div class="detail-links reveal">${links.map((l) => `<a class="btn btn--dark" href="${esc(UI.safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || "External link")} <svg class="btn__icon" aria-hidden="true"><use href="#i-arrow-ur"/></svg></a>`).join("")}</div>`
+                : "") +
+              `<div class="detail-facts reveal">` +
+                (p.tools && p.tools.length ? `<div><h2 class="fact-title">Tools &amp; technologies</h2>${tags(p.tools)}</div>` : "") +
+                (p.skills && p.skills.length ? `<div><h2 class="fact-title">Skills used</h2>${tags(p.skills)}</div>` : "") +
+                (related.length ? `<div><h2 class="fact-title">Related explorations</h2><ul class="tag-list">${related.map((slug) => { const e = get.exploration(slug); return e ? `<li><a class="tag" href="${href("/explorations/#" + encodeURIComponent(e.slug))}">${esc(e.title)}</a></li>` : ""; }).join("")}</ul></div>` : "") +
+              `</div>` +
+            `</article>`;
+        }
+      }
     }
-  };
 
-  const collect = () => {
-    const f = form.elements;
-    return {
-      name: f.name.value.trim().replace(/\s+/g, " "),
-      brand: f.brand.value.trim().replace(/\s+/g, " "),
-      phoneRaw: f.phone.value,
-      email: f.email.value.trim(),
-      service: (form.querySelector('input[name="service"]:checked') || {}).value || "",
-      budget: (form.querySelector('input[name="budget"]:checked') || {}).value || "",
-      description: f.description.value.trim(),
-      referenceRaw: f.reference.value,
-    };
-  };
-
-  const validate = (d) => {
-    const e = {};
-    if (d.name.length < 2) e.name = "Please enter your full name.";
-    if (!d.brand) e.brand = "Please enter your business or brand name.";
-    d.phone = normalisePhone(d.phoneRaw);
-    if (!String(d.phoneRaw).trim()) e.phone = "Please enter your WhatsApp number.";
-    else if (!d.phone) e.phone = "Please enter a valid number — a 10-digit Indian mobile, or include your country code (e.g. +44…).";
-    if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email)) e.email = "Please enter a valid email address, or leave it empty.";
-    if (!d.service) e.service = "Please choose what you need.";
-    if (!d.budget) e.budget = "Please choose an approximate budget.";
-    if (d.description.length < 10) e.description = "Please describe your project in a little more detail (at least 10 characters).";
-    d.reference = normaliseUrl(d.referenceRaw);
-    if (d.reference === null) e.reference = "Please enter a valid website address (e.g. example.com), or leave it empty.";
-    return e;
-  };
-
-  const buildMessage = (d) =>
-    [
-      "*New Project Request — VANTERA*",
-      "",
-      `*Name:* ${d.name}`,
-      `*Business / Brand:* ${d.brand}`,
-      `*WhatsApp:* ${d.phone}`,
-      `*Email:* ${d.email || "Not provided"}`,
-      "",
-      `*What I need:* ${d.service}`,
-      `*Approximate budget:* ${d.budget}`,
-      `*Reference website:* ${d.reference || "Not provided"}`,
-      "",
-      "*Project description:*",
-      d.description,
-      "",
-      "— Sent from the VANTERA website",
-    ].join("\n");
-
-  const updateCount = () => {
-    if (countEl) countEl.textContent = `${descEl.value.length} / ${descEl.maxLength || 1500}`;
-  };
-  descEl.addEventListener("input", updateCount);
-  updateCount();
-
-  // Clear a field's error as soon as the visitor fixes it
-  form.addEventListener("input", (e) => {
-    const name = e.target.name;
-    if (name && wrapOf(name) && wrapOf(name).classList.contains("is-invalid")) {
-      const errs = validate(collect());
-      setError(name, errs[name]);
+    /* ACHIEVEMENTS */
+    if (page === "achievements") {
+      const list = get.achievements();
+      const types = [...new Set(list.map((a) => a.type || "Other"))];
+      const bar = $("[data-achievement-filters]");
+      if (bar) {
+        bar.innerHTML = types.length > 1
+          ? `<div class="filter-bar" data-filter-group="[data-achievement-grid] [data-filter-item]" role="group" aria-label="Filter achievements by type">` +
+              `<button type="button" class="filter is-active" data-filter="*" aria-pressed="true">All <span>${list.length}</span></button>` +
+              types.map((t) => `<button type="button" class="filter" data-filter="${esc(t)}" aria-pressed="false">${esc(t)} <span>${list.filter((a) => (a.type || "Other") === t).length}</span></button>`).join("") +
+            `</div><p class="filter-status" data-filter-status aria-live="polite">${list.length} of ${list.length} shown</p>`
+          : "";
+      }
+      mount("[data-achievement-grid]", list, (items) =>
+        items.length
+          ? `<div class="editorial-grid editorial-grid--3">${items.map((a) => achievementCard(a, true)).join("")}</div>`
+          : emptyState("Certificates & achievements will be archived here", "Course, academic and professional certificates, awards and recognitions will appear as they are earned and added.", "Click any certificate image to view it full-screen.")
+      , "data-type");
     }
-    if (statusBox && !statusBox.hidden && e.target.type !== "radio") statusBox.hidden = true;
-  });
-  form.addEventListener("change", (e) => {
-    if (e.target.type === "radio") setError(e.target.name, "");
-  });
-  form.elements.phone.addEventListener("blur", () => {
-    const v = form.elements.phone.value;
-    if (v.trim()) setError("phone", normalisePhone(v) ? "" : validate(collect()).phone);
-  });
 
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const data = collect();
-    const errors = validate(data);
-    order.forEach((n) => setError(n, errors[n]));
-    const first = order.find((n) => errors[n]);
-    if (first) {
-      const target = first === "service" || first === "budget" ? form.querySelector(`input[name="${first}"]`) : form.elements[first];
-      wrapOf(first).scrollIntoView({ behavior: mqReduce.matches ? "auto" : "smooth", block: "center" });
-      setTimeout(() => target.focus({ preventScroll: true }), 350);
-      toast("Please check the highlighted fields.");
+    /* EXPERIENCE */
+    if (page === "experience") {
+      const list = get.experience();
+      mount("[data-experience-list]", list, (items) =>
+        items.length
+          ? `<div class="experience-list">${items.map(experienceRow).join("")}</div>`
+          : emptyState("Experience will be recorded here", "Employment, internships, freelance work, ventures, research and collaborations will be listed chronologically once supplied.")
+      );
+    }
+
+    /* SKILLS */
+    if (page === "skills") {
+      const list = get.skills();
+      const cats = [...new Set(list.map((s) => s.category || "General"))];
+      const bar = $("[data-skill-filters]");
+      if (bar) {
+        bar.innerHTML = cats.length > 1
+          ? `<div class="filter-bar" data-filter-group="[data-skill-groups] [data-filter-item]" role="group" aria-label="Filter skills by category">` +
+              `<button type="button" class="filter is-active" data-filter="*" aria-pressed="true">All</button>` +
+              cats.map((c) => `<button type="button" class="filter" data-filter="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join("") +
+            `</div>`
+          : "";
+      }
+      mount("[data-skill-groups]", list, (items) => {
+        const groups = cats.map((c) => ({ category: c, entries: items.filter((s) => (s.category || "General") === c) })).filter((g) => g.entries.length);
+        return groups.length
+          ? `<div class="skill-groups">${groups.map((g) =>
+              `<section class="skill-group reveal" data-filter-item data-filter-values="${esc(g.category)}">` +
+                `<h2 class="skill-group__title">${esc(g.category)}</h2>` +
+                `<div class="skill-grid">${g.entries.map((s) => skillCard(s)).join("")}</div>` +
+              `</section>`).join("")}</div>`
+          : emptyState("Skills directory will grow here", "Skills are listed with context and learning status. Adding a skill never automatically claims expertise.");
+      });
+    }
+
+    /* LEARNING */
+    if (page === "learning") {
+      const list = get.learning();
+      const sources = [...new Set(list.map((r) => r.sourceType || "Other"))];
+      const bar = $("[data-learning-filters]");
+      if (bar) {
+        bar.innerHTML = sources.length > 1
+          ? `<div class="filter-bar" data-filter-group="[data-learning-list] [data-filter-item]" role="group" aria-label="Filter learning records by source">` +
+              `<button type="button" class="filter is-active" data-filter="*" aria-pressed="true">All</button>` +
+              sources.map((s) => `<button type="button" class="filter" data-filter="${esc(s)}" aria-pressed="false">${esc(s)}</button>`).join("") +
+            `</div><p class="filter-status" data-filter-status aria-live="polite">${list.length} of ${list.length} shown</p>`
+          : "";
+      }
+      mount("[data-learning-list]", list, (items) =>
+        items.length
+          ? `<div class="record-stack">${items.map(learningRow).join("")}</div>`
+          : emptyState("The learning archive begins here", "Books, courses, research papers, self-study and lessons from practical work will be recorded over time.")
+      , "data-source");
+    }
+
+    /* EXPLORATIONS */
+    if (page === "explorations") {
+      const list = get.explorations();
+      mount("[data-explorations-grid]", list, (items) =>
+        items.length
+          ? `<div class="exploration-grid">${items.map((e) => explorationCard(e, get)).join("")}</div>`
+          : emptyState("Fields of exploration can be added freely", "This space is designed for disciplines not yet imagined.")
+      );
+    }
+
+    /* TIMELINE */
+    if (page === "timeline") {
+      const journey = get.journey();
+      mount("[data-journey-timeline]", journey, timelineList);
+    }
+
+    /* ABOUT */
+    if (page === "about") {
+      const about = get.profile().about || {};
+      ["introduction", "approach", "creation", "philosophy"].forEach((key) => {
+        mount(`[data-about-${key}]`, about[key] && about[key].body ? [about[key].body] : [], (items) => `<p class="lead">${esc(items[0])}</p>`,
+          null, about[key] && about[key].placeholder);
+      });
+      mount("[data-about-timeline]", get.journey().slice(0, 8), timelineList);
+    }
+
+    /* CONTACT */
+    if (page === "contact") {
+      const c = get.profile().contact || {};
+      const channels = [
+        { label: "Email", value: c.email, url: c.email ? "mailto:" + c.email : "", icon: "#i-mail" },
+        { label: "Phone", value: c.phone, url: c.phone ? "tel:" + c.phone.replace(/\s+/g, "") : "", icon: "#i-phone" },
+        { label: "WhatsApp", value: c.whatsapp, url: c.whatsapp ? "https://wa.me/" + c.whatsapp.replace(/\D/g, "") : "", icon: "#i-chat" },
+        { label: "LinkedIn", value: c.linkedin, url: c.linkedin, icon: "#i-arrow-ur" },
+        { label: "GitHub", value: c.github, url: c.github, icon: "#i-arrow-ur" },
+        ...(c.other || []).map((o) => ({ label: o.label || "Link", value: o.url, url: o.url, icon: "#i-arrow-ur" })),
+      ].filter((ch) => ch.value && (ch.url || ch.label === "Email" || ch.label === "Phone"));
+      mount("[data-contact-channels]", channels, (items) =>
+        `<ul class="contact-list">${items.map((ch) => {
+          const isExternal = /^https?:\/\//i.test(ch.url || "");
+          const hrefVal = ch.url || "#";
+          const display = /^https?:\/\//i.test(ch.value) ? ch.value.replace(/^https?:\/\//, "").replace(/\/$/, "") : ch.value;
+          return `<li><a class="contact-row" href="${esc(hrefVal)}"${isExternal ? ' target="_blank" rel="noopener noreferrer"' : ""}>` +
+            `<span class="contact-row__label">${esc(ch.label)}</span><span class="contact-row__value">${esc(display)}</span>` +
+            `<svg class="contact-row__icon" aria-hidden="true"><use href="${ch.icon}"/></svg></a></li>`;
+        }).join("")}</ul>`,
+        null,
+        c.note || "Contact details will be published here when available."
+      );
+    }
+  }
+
+  function mount(selector, items, renderer, dataAttr, placeholder) {
+    const host = $(selector);
+    if (!host) return;
+    if (!items || !items.length) {
+      host.innerHTML = UI.emptyState(host.dataset.emptyTitle || "Content to be added", placeholder || host.dataset.emptyText || "");
       return;
     }
+    host.innerHTML = renderer(items);
+  }
 
-    lastMessage = buildMessage(data);
-    const url = waLink(lastMessage);
-    retryLink.href = url;
+  function skillCard(s) {
+    const esc = UI.esc;
+    const status = s.proficiency || s.learningStatus || "";
+    return (
+      `<article class="skill-card reveal">` +
+        `<div class="skill-card__top"><h3 class="skill-card__name">${esc(s.name)}</h3>${status ? `<span class="status status--${esc(status.toLowerCase().replace(/\s+/g, "-"))}">${esc(status)}</span>` : ""}</div>` +
+        (s.description ? `<p class="skill-card__desc">${esc(s.description)}</p>` : "") +
+      `</article>`
+    );
+  }
 
-    // Open WhatsApp with the request pre-filled. Nothing is claimed as "sent":
-    // the visitor confirms by pressing Send inside WhatsApp.
-    const win = window.open(url, "_blank");
-    if (win) {
-      try {
-        win.opener = null;
-      } catch (_) {
-        /* ignore */
-      }
-    } else {
-      window.location.href = url; // pop-up blocked → open in this tab
+  function explorationCard(e, get) {
+    const esc = UI.esc;
+    const counts = [
+      { label: "Projects", n: (get.projects() || []).filter((p) => (p.relatedExplorations || []).includes(e.slug)).length },
+      { label: "Learning", n: (get.learning() || []).filter((r) => (r.relatedExplorations || []).includes(e.slug)).length },
+      { label: "Skills", n: (get.skills() || []).filter((s) => (s.relatedExplorations || []).includes(e.slug)).length },
+      { label: "Achievements", n: (get.achievements() || []).filter((a) => (a.relatedExplorations || []).includes(e.slug)).length },
+    ];
+    return (
+      `<article class="exploration-card reveal" id="${esc(e.slug)}">` +
+        `<div class="exploration-card__head"><h3 class="exploration-card__title">${esc(e.title)}</h3>${e.status ? `<span class="tag">${esc(e.status)}</span>` : ""}</div>` +
+        (e.summary ? `<p class="exploration-card__summary">${esc(e.summary)}</p>` : "") +
+        `<ul class="exploration-card__counts">${counts.map((c) => `<li><strong>${c.n}</strong> ${c.label}</li>`).join("")}</ul>` +
+      `</article>`
+    );
+  }
+
+  function timelineList(items) {
+    const esc = UI.esc;
+    if (!items || !items.length) {
+      return UI.emptyState("The journey timeline will appear here", "Milestones are assembled automatically from published records — no manual duplication needed.");
     }
-
-    statusBox.hidden = false;
-    statusBox.focus({ preventScroll: true });
-    statusBox.scrollIntoView({ behavior: mqReduce.matches ? "auto" : "smooth", block: "nearest" });
-  });
-
-  copyMsgBtn &&
-    copyMsgBtn.addEventListener("click", async () => {
-      if (!lastMessage) return;
-      const ok = await copyText(lastMessage);
-      toast(ok ? "Message copied — paste it into WhatsApp to send." : "Couldn't copy automatically. Please use “Open WhatsApp again”.");
-    });
-
-  // CTA shortcuts: pre-select the matching options in the form
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest("[data-prefill-service], [data-prefill-budget]");
-    if (!a) return;
-    const pick = (name, value) => {
-      if (!value) return false;
-      const r = $$(`input[name="${name}"]`, form).find((i) => i.value === value);
-      if (r) {
-        r.checked = true;
-        setError(name, "");
-      }
-      return !!r;
-    };
-    const svc = a.dataset.prefillService;
-    const picked = pick("service", svc);
-    pick("budget", a.dataset.prefillBudget);
-    const note = a.dataset.prefillNote;
-    if (note && !descEl.value.trim()) {
-      descEl.value = `${note} `;
-      updateCount();
-    }
-    if (picked) toast(`“${svc}” selected — add a few details below.`);
-  });
+    return (
+      `<ol class="timeline-list">${items.map((m) =>
+        `<li class="timeline-item reveal">` +
+          `<div class="timeline-item__marker" aria-hidden="true"></div>` +
+          `<div class="timeline-item__content">` +
+            `<p class="timeline-item__meta">${m.date ? `<time datetime="${esc(m.date)}">${esc(UI.fmtDate(m.date))}</time>` : ""}<span class="tag">${esc(m.type || "Milestone")}</span></p>` +
+            `<h3 class="timeline-item__title">${esc(m.title)}</h3>` +
+            (m.description ? `<p class="timeline-item__desc">${esc(m.description)}</p>` : "") +
+            (m.link ? `<a class="link-arrow link-arrow--sm" href="${UI.href(m.link)}">${esc(m.linkLabel || "Explore")} <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>` : "") +
+          `</div>` +
+        `</li>`).join("")}</ol>`
+    );
+  }
 })();

@@ -1,0 +1,67 @@
+/* Vantera — Shared vocabularies and record-type metadata.
+   Categories are suggestions, not restrictions: renderers accept any value. */
+window.VANTERA_DATA = window.VANTERA_DATA || {};
+
+window.VANTERA_DATA.taxonomies = {
+  projectCategories: [
+    "Technology & AI",
+    "Web Development",
+    "Business & Commerce",
+    "Research & Science",
+    "Hardware & Semiconductors",
+    "Experiments",
+    "Other",
+  ],
+  achievementTypes: [
+    "Course certificate",
+    "Academic certificate",
+    "Professional certificate",
+    "Award",
+    "Competition",
+    "Recognition",
+    "Other",
+  ],
+  experienceTypes: [
+    "Employment",
+    "Internship",
+    "Freelance",
+    "Business venture",
+    "Collaboration",
+    "Research",
+    "Volunteering",
+  ],
+  learningSources: [
+    "Book",
+    "Online course",
+    "College",
+    "Self-study",
+    "Research paper",
+    "Online platform",
+    "Practical project",
+    "Other",
+  ],
+  statusLabels: {
+    planned: "Planned",
+    interested: "Interested",
+    exploring: "Exploring",
+    "in progress": "In progress",
+    learning: "Learning",
+    practising: "Practising",
+    ongoing: "Ongoing",
+    completed: "Completed",
+    proficient: "Proficient",
+    established: "Established",
+    paused: "Paused",
+    archived: "Archived",
+  },
+  timelineTypes: [
+    "Education",
+    "Certificates",
+    "Projects",
+    "Employment",
+    "Awards",
+    "Skills",
+    "Business",
+    "Personal",
+  ],
+};
